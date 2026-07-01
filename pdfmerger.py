@@ -13,10 +13,19 @@ import sys
 from typing import Iterable, Union
 
 try:
-    from PyPDF2 import PdfMerger
+    from PyPDF2 import PdfMerger as _PdfMerger
+    _BACKEND = "merger"
 except ModuleNotFoundError:
     try:
-        from pypdf import PdfMerger
+        import pypdf as _pypdf
+        # Newer/older pypdf releases may or may not expose `PdfMerger`.
+        _PdfMerger = getattr(_pypdf, "PdfMerger", None)
+        if _PdfMerger is not None:
+            _BACKEND = "merger"
+        else:
+            # Fall back to reader/writer API which is stable across versions
+            from pypdf import PdfReader, PdfWriter
+            _BACKEND = "reader_writer"
     except ModuleNotFoundError as exc:
         raise ModuleNotFoundError(
             "No PDF merger library found. Install one with:\n"
@@ -47,26 +56,41 @@ def merge_pdfs(
     - `inputs` may be an iterable of file paths, bytes, or file-like objects.
     - `output` may be a file path or a writable file-like object.
     """
-    merger = PdfMerger()
     opened_files = []
-
     try:
-        for item in inputs:
-            fobj = _to_fileobj(item)
-            # keep track of files we opened so we can close them later
-            if isinstance(item, (str, os.PathLike)) or isinstance(item, (bytes, bytearray)):
-                opened_files.append(fobj)
-            merger.append(fobj)
+        if _BACKEND == "merger":
+            merger = _PdfMerger()
+            try:
+                for item in inputs:
+                    fobj = _to_fileobj(item)
+                    if isinstance(item, (str, os.PathLike)) or isinstance(item, (bytes, bytearray)):
+                        opened_files.append(fobj)
+                    merger.append(fobj)
 
-        # If output is a path, open file for writing
-        if isinstance(output, (str, os.PathLike)):
-            with open(os.fspath(output), "wb") as out_f:
-                merger.write(out_f)
-        else:
-            # assume file-like
-            merger.write(output)
+                if isinstance(output, (str, os.PathLike)):
+                    with open(os.fspath(output), "wb") as out_f:
+                        merger.write(out_f)
+                else:
+                    merger.write(output)
+            finally:
+                merger.close()
+
+        else:  # reader_writer fallback
+            writer = PdfWriter()
+            for item in inputs:
+                fobj = _to_fileobj(item)
+                if isinstance(item, (str, os.PathLike)) or isinstance(item, (bytes, bytearray)):
+                    opened_files.append(fobj)
+                reader = PdfReader(fobj)
+                for page in reader.pages:
+                    writer.add_page(page)
+
+            if isinstance(output, (str, os.PathLike)):
+                with open(os.fspath(output), "wb") as out_f:
+                    writer.write(out_f)
+            else:
+                writer.write(output)
     finally:
-        merger.close()
         for f in opened_files:
             try:
                 f.close()
