@@ -76,10 +76,10 @@ def merge_pdfs(
 
 if __name__ == "__main__":
     # preserve original script behavior but safer
-    path = r"C:\Users\SESA807382\Downloads"
+    path = r"C:\Users"
     pdf_files = [
-        "facture_summer_school.pdf",
-        "facture_summer_school.pdf",
+        "file_1.pdf",
+        "file_2.pdf",
     ]
 
     input_paths = [os.path.join(path, p) for p in pdf_files]
